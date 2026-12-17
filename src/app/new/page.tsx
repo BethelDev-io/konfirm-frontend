@@ -120,7 +120,31 @@ export default function NewPaymentPage() {
     setDescription(draft.description);
   }, []);
 
-  async function createLink(amountNum: number) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (inFlight.current) return;
+    const amountRaw = amount.trim();
+    setStatus("");
+    setAmountInvalid(false);
+
+    if (!amountRaw) {
+      setStatus("Enter an amount greater than 0.");
+      setAmountInvalid(true);
+      return;
+    }
+
+    const amountNum = parseAmount(amountRaw);
+    if (amountNum === null) {
+      setStatus("Enter a valid amount, like 1234.56.");
+      setAmountInvalid(true);
+      return;
+    }
+    if (amountNum <= 0) {
+      setStatus("Enter an amount greater than 0.");
+      setAmountInvalid(true);
+      return;
+    }
+
     inFlight.current = true;
     setSubmitting(true);
     try {
