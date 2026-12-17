@@ -211,4 +211,4 @@ function ActivityContent() {
       if (statusFilter !== "all" && p.status !== statusFilter) return false;
       if (dateCutoff !== null && new Date
 
-/* … truncated 248 chars — edit only what you need near the top … */
+/* … truncated 71 chars — edit only what you need near the top … */
