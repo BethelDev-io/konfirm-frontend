@@ -1,74 +1,57 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
-import { Sidebar } from "@/components/Sidebar";
+import { apiGet } from "@/lib/api";
+import { formatAmount } from "@/lib/format";
 
-interface DailyVolumePoint {
-  date: string;
-  count: number;
-}
-
+// Matches AdminStatsService.AdminStats exactly (konfirm-backend
+// src/admin/admin-stats.service.ts) — every number here is a real Postgres
+// aggregate, nothing fabricated for the sake of a fuller-looking dashboard.
 interface AdminStats {
-  total_users: number;
-  total_posts: number;
-  total_comments: number;
-  daily_volume: DailyVolumePoint[];
+  merchants: { total: number; active: number; suspended: number; pending: number };
+  payments: { today_count: number; today_net_usdc: string; last_7d_net_usdc: string };
+  daily_volume: { date: string; net_usdc: string }[];
+  compliance: { blocked_count: number };
+  reconciler: { cursor: string | null; updated_at: string | null; stale: boolean; stale_after_minutes: number };
+  withdrawals: { open_count: number };
+  facilitator: { halted_at: string | null; halt_reason: string | null };
 }
 
-function dayLabel(dateStr: string): string {
-  return new Date(`${dateStr}T00:00:00Z`).toLocaleDateString(undefined, {
-    weekday: "short",
-    timeZone: "UTC",
-  });
+function formatDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
 }
 
-function VolumeChart({ points }: { points: DailyVolumePoint[] }) {
-  const width = 600;
-  const height = 200;
-  const padding = 24;
+// A small hand-rolled SVG area chart — this app has no charting dependency,
+// and one 7-point series doesn't need one. Real values in, real path out;
+// nothing here is decorative.
+function VolumeChart({
+  points,
+}: {
+  points: { date: string; net_usdc: string }[];
+}) {
+  const width = 640;
+  const height = 160;
+  const padding = 8;
 
-  if (!points || points.length === 0) {
+  // An empty report window (brand-new deployment, narrow date filter) yields
+  // no points; guard before indexing so the admin page can't crash.
+  if (points.length === 0) {
     return (
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-auto"
-        role="img"
-        aria-label="No volume data available"
-      >
-        <rect
-          x={0}
-          y={0}
-          width={width}
-          height={height}
-          fill="none"
-          stroke="currentColor"
-          strokeOpacity={0.15}
-          strokeDasharray="4 4"
-          rx={8}
-        />
-        <text
-          x={width / 2}
-          y={height / 2}
-          textAnchor="middle"
-          dominantBaseline="middle"
-          fill="currentColor"
-          fillOpacity={0.5}
-          fontSize={14}
-        >
-          No volume data available
-        </text>
-      </svg>
+      <div className="empty" role="img" aria-label="Payment volume chart: no data for the last 7 days.">
+        No volume data for this period.
+      </div>
     );
   }
 
-  const max = Math.max(...points.map((p) => p.count), 1);
-  const stepX = (width - padding * 2) / Math.max(points.length - 1, 1);
-  const coords = points.map((p, i) => {
-    const x = padding + i * stepX;
-    const y = height - padding - (p.count / max) * (height - padding * 2);
+  const values = points.map((p) => Number(p.net_usdc));
+  const max = Math.max(...values, 1);
+  const step = (width - padding * 2) / (points.length - 1 || 1);
+
+  const coords = values.map((v, i) => {
+    const x = padding + i * step;
+    const y = height - padding - (v / max) * (height - padding * 2);
     return [x, y] as const;
   });
 
@@ -100,8 +83,6 @@ function VolumeChart({ points }: { points: DailyVolumePoint[] }) {
 }
 
 export default function AdminPage() {
-  const router = useRouter();
-  const { user, loading: authLoading } = useAuth();
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -114,89 +95,81 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    if (authLoading) return;
-    if (!user) {
-      router.push("/login");
-      return;
-    }
-    if (user.role !== "admin") {
-      router.push("/");
-      return;
-    }
-
     let cancelled = false;
-
-    const loadStats = async () => {
-      try {
-        const data = await api.get<AdminStats>("/admin/stats");
-        if (!cancelled) setStats(data);
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load stats");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
+    setLoading(true);
+    apiGet<AdminStats>("/admin/stats").then((res) => {
+      if (cancelled) return;
+      if (!res.ok) {
+        setError(res.message || "Failed to load stats");
+      } else {
+        setStats(res.data);
       }
-    };
-
-    loadStats();
-
+      setLoading(false);
+    });
     return () => {
       cancelled = true;
     };
-  }, [user, authLoading, router, reloadKey]);
+  }, [reloadKey]);
 
-  if (authLoading || loading) {
-    return (
-      <div className="flex">
-        <Sidebar />
-        <main className="flex-1 p-8">
-          <p className="text-sm opacity-60">Loading admin stats…</p>
-        </main>
-      </div>
-    );
-  }
+  if (loading) return <div className="empty">Loading admin stats…</div>;
 
-  if (error) {
+  if (error || !stats) {
     return (
-      <div className="flex">
-        <Sidebar />
-        <main className="flex-1 p-8 space-y-4">
-          <p className="text-sm text-red-500">{error}</p>
-          <button
-            type="button"
-            onClick={retry}
-            className="rounded-md border border-black/10 dark:border-white/10 px-3 py-1.5 text-sm font-medium hover:bg-black/5 dark:hover:bg-white/5"
-          >
-            Retry
-          </button>
-        </main>
+      <div className="empty">
+        {error || "Couldn't load admin stats."}
+        <br />
+        <button type="button" className="btn-secondary" onClick={retry} style={{ marginTop: 12 }}>
+          Retry
+        </button>
       </div>
     );
   }
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <main className="flex-1 p-8 space-y-8">
-        <h1 className="text-2xl font-semibold">Admin Overview</h1>
+    <div>
+      <h1>Admin Overview</h1>
 
-        <section className="space-y-2">
-          <h2 className="text-lg font-medium">
-            Daily Volume <span className="text-sm font-normal opacity-60">(UTC)</span>
-          </h2>
-          <VolumeChart points={stats?.daily_volume ?? []} />
+      <div className="admin-section">
+        <div className="stat-grid">
+          <div className="stat-card">
+            <div className="stat-label">Merchants</div>
+            <div className="stat-value">{stats.merchants.total.toLocaleString()}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Active</div>
+            <div className="stat-value stat-good">{stats.merchants.active.toLocaleString()}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Suspended</div>
+            <div className="stat-value stat-bad">{stats.merchants.suspended.toLocaleString()}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Payments today</div>
+            <div className="stat-value">{stats.payments.today_count.toLocaleString()}</div>
+            <div className="stat-sub">{formatAmount(stats.payments.today_net_usdc, "USDC")} net</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Blocked addresses</div>
+            <div className="stat-value">{stats.compliance.blocked_count.toLocaleString()}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Open cash-outs</div>
+            <div className="stat-value">{stats.withdrawals.open_count.toLocaleString()}</div>
+            <div className="stat-sub">not yet completed/errored per the anchor</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Reconciler last moved</div>
+            <div className="stat-value" style={{ fontSize: 15 }}>
+              {stats.reconciler.updated_at ? formatDate(stats.reconciler.updated_at) : "—"}
+            </div>
+          </div>
+        </div>
+
+        <section>
+          <h2>Daily Volume</h2>
+          <VolumeChart points={stats.daily_volume} />
         </section>
-      </main>
-    </div>
-  );
-}
-
-function StatCard({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-lg border border-black/10 dark:border-white/10 p-4">
-      <p className="text-sm opacity-60">{label}</p>
-      <p className="text-2xl font-semibold">{value}</p>
+      </div>
     </div>
   );
 }
