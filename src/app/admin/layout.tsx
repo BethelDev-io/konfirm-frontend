@@ -46,16 +46,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   if (error) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-sm space-y-4 text-center">
+        <div role="alert" className="max-w-sm space-y-4 text-center">
           <p className="text-sm text-gray-600">
-            Unable to verify your session right now.
+            Couldn&apos;t reach the server to verify your admin session.
           </p>
           <button
             type="button"
             onClick={retry}
             className="rounded-md bg-black px-4 py-2 text-sm font-medium text-white"
           >
-            Retry
+            Try again
           </button>
         </div>
       </div>
