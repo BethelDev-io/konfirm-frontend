@@ -208,8 +208,6 @@ export default function GetTestUsdcPage() {
         <div className="brand" style={{ marginBottom: 24 }}>
           <span className="mark">✓</span> Konfirm
         </div>
-        <h1>Get test USDC</h1>
-      </div>
-    </div>
-  );
-}
+ 
+
+/* … truncated 61 chars — edit only what you need near the top … */
