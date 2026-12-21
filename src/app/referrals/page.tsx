@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { apiFetch } from '@/lib/api';
-import { formatAmount } from '@/lib/format';
+import { formatAmount, maskEmail } from '@/lib/format';
 
 interface Referral {
   id: string;
@@ -22,6 +22,7 @@ interface Promo {
 interface ReferralsResponse {
   code: string;
   promo?: Promo | null;
+  code: string | null;
   referrals: Referral[];
   total_earned: number;
   asset_code: string;
@@ -44,6 +45,32 @@ function PromoBanner({ promo }: { promo: Promo }) {
   return (
     <div className="callout" role="status">
       {promoLabel(promo)}
+function daysLeft(iso: string): number | null {
+  const ms = new Date(iso).getTime();
+  if (Number.isNaN(ms)) return null;
+  return Math.max(0, Math.ceil((ms - Date.now()) / (24 * 60 * 60 * 1000)));
+}
+
+function PromoBanner({ promo }: { promo: Promo }) {
+  if (!promo.active) {
+    return (
+      <div className="hint" style={{ marginBottom: 24 }}>
+        Your promotional rate has ended — standard fees now apply.
+      </div>
+    );
+  }
+  const days = promo.expiresAt ? daysLeft(promo.expiresAt) : null;
+  return (
+    <div className="callout" style={{ borderColor: "var(--accent)", marginBottom: 24 }}>
+      <div style={{ fontWeight: 600, marginBottom: 4, color: "var(--text-hi)" }}>
+        {promoLabel(promo)} active{days !== null ? ` — ${days} day${days === 1 ? "" : "s"} left` : ""}
+      </div>
+      {promo.volumeCapUsdc && (
+        <div className="hint">
+          {formatAmount(promo.volumeSoFarUsdc, "USDC")} of {formatAmount(promo.volumeCapUsdc, "USDC")} processed at
+          this rate
+        </div>
+      )}
     </div>
   );
 }
@@ -143,17 +170,28 @@ export default function ReferralsPage() {
       ) : (
         <>
           {data.promo && <PromoBanner promo={data.promo} />}
+
           <div className="payment" style={{ flexDirection: "column", alignItems: "stretch" }}>
             <div className="desc">
               <div className="from">Your referral code</div>
               <div className="amount mono" style={{ fontSize: 20, wordBreak: "break-all" }}>{data.code}</div>
+          {data.code ? (
+            <div className="payment" style={{ flexDirection: "column", alignItems: "stretch" }}>
+              <div className="desc">
+                <div className="from">Your referral code</div>
+                <div className="amount mono" style={{ fontSize: 20, wordBreak: "break-all" }}>{data.code}</div>
+              </div>
+              <div style={{ marginTop: 12 }}>
+                <button type="button" className="btn-secondary" onClick={() => void handleCopy()}>
+                  {copied ? 'Copied!' : 'Copy code'}
+                </button>
+              </div>
             </div>
-            <div style={{ marginTop: 12 }}>
-              <button type="button" className="btn-secondary" onClick={() => void handleCopy()}>
-                {copied ? 'Copied!' : 'Copy code'}
-              </button>
+          ) : (
+            <div className="empty">
+              Your referral code isn&apos;t available yet. Contact support@konfirm.xyz and we&apos;ll set it up for you.
             </div>
-          </div>
+          )}
 
           <div className="from" style={{ marginTop: 16 }}>
             Total earned: {formatAmount(data.total_earned, data.asset_code)}
@@ -169,7 +207,7 @@ export default function ReferralsPage() {
                     <div className="amount" style={{ fontSize: 16 }}>
                       {formatAmount(referral.reward_amount, referral.asset_code)}
                     </div>
-                    <div>{referral.referred_email}</div>
+                    <div>{maskEmail(referral.referred_email)}</div>
                     <div className="from">
                       {referral.status} · {formatDate(referral.createdAt)}
                     </div>
