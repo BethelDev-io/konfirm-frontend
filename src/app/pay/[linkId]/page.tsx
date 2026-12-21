@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { API_BASE } from "@/lib/api";
+import { BACKEND_URL } from "@/lib/backend-url";
+import { formatAmount } from "@/lib/format";
 import CheckoutClient from "./checkout-client";
 
 interface LinkPublic {
@@ -18,6 +19,8 @@ export async function generateMetadata({
 
   try {
     const res = await fetch(
+      `${BACKEND_URL}/links/${encodeURIComponent(linkId)}/public`,
+      { next: { revalidate: 60 } },
       `${API_BASE}/links/${encodeURIComponent(linkId)}/public`,
       {
         next: { revalidate: 60 },
@@ -30,10 +33,7 @@ export async function generateMetadata({
       };
     }
     const data = (await res.json()) as LinkPublic;
-    const amountStr =
-      data.currency === "USDC"
-        ? `$${Number(data.amount_usdc).toFixed(2)}`
-        : `${Number(data.amount_usdc).toFixed(2)} ${data.currency}`;
+    const amountStr = formatAmount(data.amount_usdc, data.currency);
     const title = `Pay ${amountStr} to ${data.merchant_name} · Konfirm`;
     const description = data.description
       ? `${data.description} — Pay ${amountStr} via Stellar.`

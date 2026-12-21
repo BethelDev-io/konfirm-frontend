@@ -1,3 +1,5 @@
+import { BACKEND_URL } from "@/lib/backend-url";
+
 // Used to be a static file at public/.well-known/x402-bazaar.json — now
 // generated live from the backend's registry (GET /bazaar/manifest) on
 // every request, so a new approved listing shows up here immediately with
