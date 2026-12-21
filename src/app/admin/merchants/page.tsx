@@ -216,7 +216,11 @@ export default function AdminMerchantsPage() {
         ) : loadError ? (
           <div className="empty">Could not load merchants — try again.</div>
         ) : visible.length === 0 ? (
-          <div className="empty">{merchants.length === 0 ? "No merchants yet." : "No merchants match this search."}</div>
+          <div className="empty">
+            {merchants.length === 0
+              ? "No merchants yet."
+              : "No matches in the loaded rows — load more or refine your search."}
+          </div>
         ) : (
           <div className="admin-table-wrap">
             <table className="admin-table" aria-labelledby="merchants-heading">
@@ -260,7 +264,7 @@ export default function AdminMerchantsPage() {
                       <div className="admin-row-actions">
                         <button
                           type="button"
-                          className="btn btn-ghost btn-sm"
+                          className="secondary"
                           disabled={pendingId === m.id}
                           onClick={() => sendPasswordReset(m)}
                         >
@@ -268,7 +272,7 @@ export default function AdminMerchantsPage() {
                         </button>
                         <button
                           type="button"
-                          className="btn btn-ghost btn-sm"
+                          className="secondary"
                           disabled={pendingId === m.id}
                           onClick={() => toggleStatus(m)}
                         >
@@ -287,7 +291,7 @@ export default function AdminMerchantsPage() {
           <div style={{ marginTop: "1rem" }}>
             <button
               type="button"
-              className="btn btn-ghost"
+              className="secondary"
               disabled={loadingMore}
               onClick={loadMore}
             >
@@ -295,9 +299,6 @@ export default function AdminMerchantsPage() {
             </button>
           </div>
         )}
+ 
 
-        {error && <div className="form-error" role="alert">{error}</div>}
-      </div>
-    </div>
-  );
-}
+/* … truncated 2996 chars — edit only what you need near the top … */
