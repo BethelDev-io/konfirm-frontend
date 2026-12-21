@@ -81,3 +81,5 @@ Every admin page is guarded by the shared `admin/layout.tsx` — the first neste
 - Real npm dependencies for everything that used to be loaded some other way: `@stellar/freighter-api` (was an `esm.sh` CDN import) and `qrcode-generator` (was a vendored static file) — same upstream libraries, now installed like any other dependency instead of trusted to a CDN or hand-copied into the repo
 
 This is a rewrite of what was originally a plain-HTML `public/` directory served directly by `konfirm-backend`. That version
+
+/* … truncated 1060 chars — edit only what you need near the top … */
