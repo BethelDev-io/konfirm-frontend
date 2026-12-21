@@ -36,7 +36,8 @@ export default function CheckoutClient({ params }: { params: Promise<{ linkId: s
     document.documentElement.lang = locale;
   }, [locale]);
 
-  const [loadingText, setLoadingText] = useState(t("loading"));
+  // Only the error state is stored; the loading text is resolved at render
+  // time so it always uses the active locale's messages.
   const [loadingIsError, setLoadingIsError] = useState(false);
   const [linkData, setLinkData] = useState<LinkData | null>(null);
   const [showQr, setShowQr] = useState(true);
