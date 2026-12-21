@@ -221,6 +221,13 @@ export default function GetTestUsdcPage() {
           doesn&apos;t need to be the wallet you&apos;re testing checkout with.
         </div>
 
+
+        <div className="callout">
+          This uses <strong>Freighter</strong> to receive test USDC from Stellar&apos;s reference anchor, then sends it on to
+          wherever you actually need it (e.g. a mobile wallet). Freighter just needs to be installed and set to Testnet — it
+          doesn&apos;t need to be the wallet you&apos;re testing checkout with.
+        </div>
+
         {view === "step1" && (
           <div>
             <button type="button" className="primary" disabled={connecting} onClick={handleConnect}>
