@@ -89,6 +89,7 @@ export default function AdminWalletsPage() {
           {wallets.length === 0
             ? "No addresses seen yet."
             : hasMore
+              ? "No matches in the loaded rows — load more or refine your search."
               ? loadedOnlySearchHint(search, wallets.length)
               : "No wallets match this search."}
         </div>
