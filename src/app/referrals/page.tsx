@@ -14,6 +14,11 @@ interface Referral {
   createdAt: string;
 }
 
+interface Promo {
+  active: boolean;
+  feeBps: number | null;
+}
+
 interface ReferralsResponse {
   code: string;
   promo?: Promo | null;
@@ -29,6 +34,17 @@ function formatDate(value: string): string {
   return date.toLocaleString();
 }
 
+function promoLabel(promo: Pick<Promo, 'feeBps'>): string {
+  if (promo.feeBps === null) return 'Promotional rate active';
+  if (promo.feeBps === 0) return '0% fees';
+  return `${(promo.feeBps / 100).toFixed(2)}% fees`;
+}
+
+function PromoBanner({ promo }: { promo: Promo }) {
+  if (!promo.active) return null;
+  return (
+    <div className="callout" role="status">
+      {promoLabel(promo)}
 function daysLeft(iso: string): number | null {
   const ms = new Date(iso).getTime();
   if (Number.isNaN(ms)) return null;
