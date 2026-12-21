@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE } from "@/lib/api";
 import { reportError } from "@/lib/report-error";
 import { useBeforeUnload } from "@/lib/use-before-unload";
+import { isValidStellarAddress, parseAmount } from "@/lib/validate";
 
 type View = "step1" | "progress" | "step2" | "success";
 
@@ -138,14 +139,14 @@ export default function GetTestUsdcPage() {
     sendInFlight.current = true;
 
     const destTrimmed = dest.trim();
-    if (!/^G[A-Z2-7]{55}$/.test(destTrimmed)) {
+    if (!isValidStellarAddress(destTrimmed)) {
       setStatus2("Enter a valid Stellar G... address.");
       sendInFlight.current = false;
       return;
     }
-    const amountNum = Number(amount);
-    if (!amount || Number.isNaN(amountNum) || amountNum <= 0) {
-      setStatus2("Enter an amount greater than 0.");
+    const parsedAmount = parseAmount(amount);
+    if (!parsedAmount.ok) {
+      setStatus2(parsedAmount.error);
       sendInFlight.current = false;
       return;
     }
@@ -164,6 +165,7 @@ export default function GetTestUsdcPage() {
 
       showProgress("Approve the transfer in your wallet…");
       const { default: freighterApi } = await import("@stellar/freighter-api");
+      setSigningInFlight(true);
       const signed = await freighterApi.signTransaction(prep.xdr, {
         networkPassphrase: prep.network_passphrase,
         address: freighterAddress.current!,
@@ -207,8 +209,18 @@ export default function GetTestUsdcPage() {
         <div className="brand" style={{ marginBottom: 24 }}>
           <span className="mark">✓</span> Konfirm
         </div>
+ 
+
+/* … truncated 61 chars — edit only what you need near the top … */
         <h1>Get test USDC</h1>
         <p className="sub">For exercising checkout with a real wallet — not part of the merchant product.</p>
+
+        <div className="callout">
+          This uses <strong>Freighter</strong> to receive test USDC from Stellar&apos;s reference anchor, then sends it on to
+          wherever you actually need it (e.g. a mobile wallet). Freighter just needs to be installed and set to Testnet — it
+          doesn&apos;t need to be the wallet you&apos;re testing checkout with.
+        </div>
+
 
         <div className="callout">
           This uses <strong>Freighter</strong> to receive test USDC from Stellar&apos;s reference anchor, then sends it on to
