@@ -2,7 +2,7 @@
 import LoadingSpinner from "@/components/LoadingSpinner";
 
 import { useEffect, useState } from "react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, loadedOnlySearchHint } from "@/lib/api";
 
 interface WalletRow {
   address: string;
@@ -90,6 +90,7 @@ export default function AdminWalletsPage() {
             ? "No addresses seen yet."
             : hasMore
               ? "No matches in the loaded rows — load more or refine your search."
+              ? loadedOnlySearchHint(search, wallets.length)
               : "No wallets match this search."}
         </div>
       ) : (

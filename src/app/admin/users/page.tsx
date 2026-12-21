@@ -2,7 +2,7 @@
 import LoadingSpinner from "@/components/LoadingSpinner";
 
 import { useEffect, useState } from "react";
-import { API_BASE } from "@/lib/api";
+import { API_BASE, loadedOnlySearchHint } from "@/lib/api";
 import { formatAmount, formatUtcTimestamp } from "@/lib/format";
 
 interface UserRow {
@@ -120,6 +120,7 @@ export default function AdminUsersPage() {
             ? "No payer activity yet."
             : hasMore
               ? "No matches in the loaded rows — load more or refine your search."
+              ? loadedOnlySearchHint(search, users.length)
               : "No users match this search."}
         </div>
       ) : (
