@@ -151,7 +151,10 @@ export default function CheckoutClient({ params }: { params: Promise<{ linkId: s
       // Reserved once for the whole checkout (see init below) so the QR
       // code and this button race toward the same session — whichever the
       // payer actually completes is the one that lands.
-      const muxedId = sharedMuxedId.current!;
+      const muxedId = sharedMuxedId.current;
+      if (!muxedId) {
+        throw new Error("Your payment session isn't ready yet. Please wait a moment and try again.");
+      }
 
       const prepQuery = new URLSearchParams({ linkId, muxed_id: muxedId, payer: payerAddress });
       const prepRes = await fetch(`${API_BASE}/payments/prepare-tx?${prepQuery.toString()}`);
