@@ -69,6 +69,14 @@ export default function CheckoutClient({ params }: { params: Promise<{ linkId: s
   function showSuccess(payment: ConfirmedPayment) {
     if (alreadyConfirmed.current) return; // either path can win; only act on the first
     alreadyConfirmed.current = true;
+    // The reserved session is spent once paid; drop it so reopening this
+    // (reusable) link reserves a fresh muxed_id instead of replaying the old
+    // receipt. The tx stays in component state for the success view.
+    try {
+      sessionStorage.removeItem(`konfirm:muxed_id:${linkId}`);
+    } catch {
+      // sessionStorage unavailable — ignore
+    }
     setConfirmed(payment);
   }
 
@@ -83,7 +91,17 @@ export default function CheckoutClient({ params }: { params: Promise<{ linkId: s
   ): Promise<ConfirmedPayment | null> {
     for (let i = 0; i < attempts; i++) {
       if (alreadyConfirmed.current) return null;
-      const res = await fetch(`${API_BASE}/links/${pollLinkId}/sessions/${muxedId}`);
+      try {
+        const res = await fetch(`${API_BASE}/links/${pollLinkId}/sessions/${muxedId}`);
+        if (res.ok) {
+          const body: { confirmed: boolean; payment: { tx_hash: string } | null } = await res.json();
+          if (body.confirmed && body.payment) return { tx_hash: body.payment.tx_hash, muxed_id: muxedId };
+        }
+      } catch {
+        // A network blip or malformed body must not reject the chain; keep polling.
+      const res = await fetch(
+        `${API_BASE}/links/${encodeURIComponent(pollLinkId)}/sessions/${encodeURIComponent(muxedId)}`,
+      );
       if (res.ok) {
         const body: { confirmed: boolean; payment: { tx_hash: string } | null } = await res.json();
         if (body.confirmed && body.payment) return { tx_hash: body.payment.tx_hash, muxed_id: muxedId };
@@ -101,7 +119,7 @@ export default function CheckoutClient({ params }: { params: Promise<{ linkId: s
     let lastError: Error | undefined;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const candidateId = randomMuxedId();
-      const res = await fetch(`${API_BASE}/links/${linkId}/sessions`, {
+      const res = await fetch(`${API_BASE}/links/${encodeURIComponent(linkId)}/sessions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ muxed_id: candidateId }),
@@ -121,7 +139,8 @@ export default function CheckoutClient({ params }: { params: Promise<{ linkId: s
   // Freighter still works on its own.
   async function setupQrPayment(muxedId: string) {
     try {
-      const res = await fetch(`${API_BASE}/payments/pay-uri?linkId=${linkId}&muxed_id=${muxedId}`);
+      const query = new URLSearchParams({ linkId, muxed_id: muxedId });
+      const res = await fetch(`${API_BASE}/payments/pay-uri?${query.toString()}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body.message || "could not build a payment request");
       const qr = qrcode(0, "M");
@@ -149,9 +168,13 @@ export default function CheckoutClient({ params }: { params: Promise<{ linkId: s
       // Reserved once for the whole checkout (see init below) so the QR
       // code and this button race toward the same session — whichever the
       // payer actually completes is the one that lands.
-      const muxedId = sharedMuxedId.current!;
+      const muxedId = sharedMuxedId.current;
+      if (!muxedId) {
+        throw new Error("Your payment session isn't ready yet. Please wait a moment and try again.");
+      }
 
-      const prepRes = await fetch(`${API_BASE}/payments/prepare-tx?linkId=${linkId}&muxed_id=${muxedId}&payer=${payerAddress}`);
+      const prepQuery = new URLSearchParams({ linkId, muxed_id: muxedId, payer: payerAddress });
+      const prepRes = await fetch(`${API_BASE}/payments/prepare-tx?${prepQuery.toString()}`);
       const prep = await prepRes.json();
       if (!prepRes.ok) throw new Error(prep.message || "could not prepare transaction");
 
@@ -189,158 +212,6 @@ export default function CheckoutClient({ params }: { params: Promise<{ linkId: s
       if (result) {
         showSuccess(result);
       } else {
-        setStatusMsg(t("pendingConfirmation"), true);
-      }
-    } catch (err) {
-      console.error("[konfirm checkout]", err);
-      setStatusMsg(friendlyMessage(err), true);
-    } finally {
-      connectInFlight.current = false;
-      setConnecting(false);
-    }
-  }
+        setStatusMsg("Your payment was sent but hasn't been confirmed on Stellar yet. This can take a few minutes on a busy network. You don't need to pay again: the merchant will see it as soon as it confirms, 
 
-  // Detect Freighter availability upfront so we can give the payer a clear
-  // message before they click, rather than a confusing post-click error.
-  useEffect(() => {
-    // isConnected() throws / returns an error object on browsers where the
-    // extension is categorically absent (Safari, Firefox without the add-on,
-    // etc.). Any failure path means Freighter is unavailable.
-    freighterApi.isConnected().then((res) => {
-      setFreighterAvailable(!res.error && res.isConnected !== false);
-    }).catch(() => {
-      setFreighterAvailable(false);
-    });
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    // Persisted so a page refresh resumes polling the same session instead
-    // of reserving a new, unrelated one — losing track of a payment that
-    // may already be in flight (scanned, signed, or even submitted) against
-    // the old muxed_id.
-    const storageKey = `konfirm:muxed_id:${linkId}`;
-
-    async function init() {
-      const res = await fetch(`${API_BASE}/links/${linkId}/public`);
-      if (cancelled) return;
-      if (!res.ok) {
-        setLoadingIsError(true);
-        return;
-      }
-      const data: LinkData = await res.json();
-      setLinkData(data);
-      try {
-        const existing = sessionStorage.getItem(storageKey);
-        if (existing) {
-          sharedMuxedId.current = existing;
-        } else {
-          sharedMuxedId.current = await reserveSessionWithRetry();
-          sessionStorage.setItem(storageKey, sharedMuxedId.current);
-        }
-      } catch (err) {
-        reportError("checkout: could not reserve a payment session", err);
-        setStatusMsg(friendlyMessage(err), true);
-        setShowQr(false);
-        return;
-      }
-      // QR and mobile wallets pay the link amount. A platform fee on this
-      // link is owed by the merchant and settled from their dashboard
-      // (docs/design/qr-fee-collection.md, Option B), so it isn't added here.
-      await setupQrPayment(sharedMuxedId.current);
-      // Long, silent watch — up to 10 minutes — for the QR/mobile-wallet
-      // path, which has no "just submitted" moment to bound the wait
-      // against.
-      pollForConfirmation(linkId, sharedMuxedId.current, 300, 2000).then((result) => {
-        if (result) showSuccess(result);
-      });
-    }
-
-    init();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linkId]);
-
-  return (
-    <div className="page-center">
-      <div className="card">
-        <div className="brand" style={{ marginBottom: 24 }}>
-          <span className="mark">✓</span> Konfirm
-        </div>
-
-        {!linkData && !confirmed && <div>{t(loadingIsError ? "notFound" : "loading")}</div>}
-
-        {linkData && !confirmed && (
-          <div>
-            <div className="merchant-label">{t("payMerchantHeading", { merchant: linkData.merchant_name })}</div>
-            <div className="desc-label">{linkData.description || t("defaultDescription")}</div>
-            {feeUsdc > 0 ? (
-              <>
-                <div className="amount-display">{totalDisplay}</div>
-                <div className="sub" style={{ marginTop: -8, marginBottom: 16 }}>
-                  {t("feeBreakdown", { amount: amountDisplay, fee: feeDisplay })}
-                </div>
-              </>
-            ) : (
-              <div className="amount-display">{amountDisplay}</div>
-            )}
-
-            {showQr && (
-              <>
-                <div className="qr-section">
-                  <div className="qr-label">{t("scanQr")}</div>
-                  {feeUsdc > 0 && (
-                    <div className="sub" style={{ marginBottom: 8 }}>
-                      {t("feePaidByMerchant", { amount: amountDisplay })}
-                    </div>
-                  )}
-                  <a
-                    className="qr-box"
-                    href={qrUri}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={t("qrAriaLabel")}
-                    dangerouslySetInnerHTML={{ __html: qrSvg }}
-                  />
-                  <div className="qr-hint">{t("qrHint")}</div>
-                </div>
-                <div className="divider">{t("orDivider")}</div>
-              </>
-            )}
-
-            {freighterAvailable === false ? (
-              <div className="status error">
-                {t("freighterUnavailable")}
-              </div>
-            ) : (
-              <>
-                <button type="button" className="primary" disabled={connecting} onClick={handleConnect}>
-                  {t("connectFreighter")}
-                </button>
-                <div className={`status${statusIsError ? " error" : ""}`}>{status}</div>
-              </>
-            )}
-          </div>
-        )}
-
-        {confirmed && (
-          <div className="success-box">
-            <div className="tick">✓</div>
-            <div className="success-title">{t("successTitle")}</div>
-            <div className="success-detail">{t("successDetail")}</div>
-            <a
-              className="txlink"
-              href={explorerTxUrl(confirmed.tx_hash)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t("viewOnExplorer")}
-            </a>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
+/* … truncated 310 chars — edit only what you need near the top … */
